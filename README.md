@@ -55,6 +55,20 @@ Abre **Chrome en el móvil** en `http://127.0.0.1:7283` y deja Termux abierto (m
 
 Reglas que casi todos olvidan: guardado **manual** (no Autosave), cargar desde **Cargar partida** (no *Continuar*), **auto-sync de PS Plus desactivado**, y en la transferencia marcar **solo Datos de usuario**.
 
+
+## Bug de Python 3.14 en Termux (ya parcheado)
+
+Termux instala **Python 3.14**. Al formatear un error, Python 3.14 pregunta por el color con `file.fileno()`, y el modo "sin procesos" del motor da a cada herramienta un stdout/stderr **en memoria** que no tenía `fileno()`. Resultado: cualquier herramienta de la PS5 (buscar, emparejar, descargar) moría con
+
+```
+AttributeError: '_Capture' object has no attribute 'fileno'
+Error code: tool_failed
+```
+
+El lanzador lo arregla **en cada arranque**, sin tocar el repo oficial más allá de eso: añade a `_Capture` los métodos que el traceback necesita (`fileno()`, `isatty()`, `encoding`, `closed`), hace que `_Stream.fileno()` no propague el fallo, desactiva el color de los tracebacks en los procesos hijos (`sitecustomize` propio + `PYTHON_COLORS=0`) y guarda el original como `engine/inproc.py.orig`.
+
+Si alguna vez actualizas el código a mano y el parche no se aplica, el lanzador lo dice en la línea `parches Termux .... parcheado | ya estaba | no encontrado`.
+
 ## Problemas
 
 | Síntoma | Qué hacer |
