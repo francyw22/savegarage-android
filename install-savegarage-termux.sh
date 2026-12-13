@@ -1,0 +1,222 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# ============================================================================
+#  Save Garage en Android (Termux) - instalador de un solo paso, sin root
+#  Version de referencia: Save Garage 1.60.1 (motor del repo oficial NotHGM/save-garage)
+#  Uso:  bash install-savegarage-termux.sh
+#  Luego:  ~/start-savegarage
+# ============================================================================
+set -u
+
+SRC="$HOME/save-garage"
+LAUNCHER="$HOME/start-savegarage"
+TARBALL_URL1="https://codeload.github.com/NotHGM/save-garage/tar.gz/refs/heads/main"
+TARBALL_URL2="https://github.com/NotHGM/save-garage/archive/refs/heads/main.tar.gz"
+
+say()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
+warn() { printf '\033[1;33m[!] %s\033[0m\n' "$*"; }
+die()  { printf '\033[1;31m[x] %s\033[0m\n' "$*"; exit 1; }
+
+# --- 0. comprobaciones ------------------------------------------------------
+case "${PREFIX:-}" in
+  *com.termux*) : ;;
+  *) die "Esto hay que ejecutarlo dentro de Termux (F-Droid o GitHub), no en otro terminal." ;;
+esac
+[ "$(uname -m)" = "aarch64" ] || warn "Arquitectura $(uname -m): el S21 es aarch64; si falla, este es el motivo."
+
+say "1/5 Actualizando paquetes de Termux (puede tardar un poco)"
+yes | pkg update -y >/dev/null 2>&1 || true
+pkg upgrade -y >/dev/null 2>&1 || warn "pkg upgrade dio aviso; sigo."
+
+say "2/5 Instalando Python y las dos librerias que necesita el motor"
+# python-cryptography y python-psutil vienen ya compiladas para aarch64: no hace falta clang ni rust.
+pkg install -y python python-cryptography python-psutil curl tar >/dev/null 2>&1 \
+  || pkg install -y python python-cryptography python-psutil curl tar
+
+python - <<'EOF' || die "Faltan modulos de Python. Prueba: pkg install -y python-cryptography python-psutil"
+import sys
+try:
+    import cryptography, psutil
+except Exception as e:
+    print("  falta:", e); sys.exit(1)
+print("  cryptography", cryptography.__version__, "/ psutil", psutil.__version__, "OK")
+EOF
+
+# --- 1. codigo -------------------------------------------------------------
+fetch() {   # fetch <url> <destino>
+  curl -fL --retry 5 --retry-delay 2 --retry-all-errors --connect-timeout 20 -C - -o "$2" "$1"
+}
+
+if [ -f "$SRC/engine/main.py" ]; then
+  say "3/5 Ya hay una copia del codigo en $SRC (no la toco)"
+else
+  say "3/5 Descargando Save Garage (~43 MB, solo la primera vez)"
+  TMP="$HOME/.cache/sg-download.tar.gz"
+  mkdir -p "$HOME/.cache"
+  rm -f "$TMP"
+  fetch "$TARBALL_URL1" "$TMP" || fetch "$TARBALL_URL2" "$TMP" \
+    || die "No pude descargar. Comprueba la conexion y vuelve a ejecutar el script."
+  [ "$(wc -c <"$TMP")" -gt 5000000 ] || die "La descarga parece incompleta. Borra $TMP y reintenta."
+
+  EX="$HOME/.cache/sg-extract"
+  rm -rf "$EX"; mkdir -p "$EX"
+  tar xzf "$TMP" -C "$EX" || die "El archivo descargado no se pudo descomprimir."
+  TOP="$(find "$EX" -maxdepth 1 -mindepth 1 -type d | head -n1)"
+  [ -n "$TOP" ] || die "El archivo no tenia el contenido esperado."
+  [ -f "$TOP/engine/main.py" ] || die "Falta engine/main.py en la descarga."
+  rm -rf "$SRC"; mv "$TOP" "$SRC"
+  rm -rf "$EX" "$TMP"
+fi
+
+# --- 2. lanzador -----------------------------------------------------------
+say "4/5 Instalando el lanzador en $LAUNCHER"
+cat >"$LAUNCHER" <<'PYEOF'
+#!/usr/bin/env python3
+# Save Garage en Android / Termux - lanzador
+# Arranca el motor de Save Garage con los ajustes que el propio proyecto usa para moviles:
+#   SAVEGARAGE_DATA            -> carpeta de datos propia de la app
+#   SAVEGARAGE_NETIFS=1        -> direcciones de red por getifaddrs (no hay ifconfig ni psutil de sistema)
+#   SAVEGARAGE_HTTP=python     -> HTTP con Python en lugar de curl
+#   SAVEGARAGE_INPROC=1        -> herramientas de la PS5 como hilos, sin lanzar subprocesos
+#   SAVEGARAGE_DT_*            -> puertos de la transferencia con la PS5 (Android no deja <1024 sin root)
+import http.client
+import os
+import pathlib
+import socket
+import subprocess
+import sys
+import time
+
+HOME = pathlib.Path(os.path.expanduser("~"))
+SRC = pathlib.Path(os.environ.get("SG_SRC", HOME / "save-garage"))
+DATA = pathlib.Path(os.environ.get("SAVEGARAGE_DATA", HOME / ".local" / "share" / "SaveGarage"))
+UI_PORT = int(os.environ.get("SG_PORT", "7283"))
+CTRL = os.environ.get("SG_CTRL", "10004")
+DATAP = os.environ.get("SG_DATA", "10005")
+
+
+def udp_free(port):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.bind(("", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def tcp_free(port):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def main():
+    if not (SRC / "engine" / "main.py").is_file():
+        sys.exit("No encuentro el código en %s. Ejecuta antes install-savegarage-termux.sh" % SRC)
+
+    # Descubrimiento: la PS5 busca en UDP 1006. Si Android nos deja abrirlo, lo usamos (mejor caso);
+    # si no, usamos uno alto y Save Garage se anuncia a la consola en vez de esperar su búsqueda.
+    disc = int(os.environ.get("SG_DISC", "0"))
+    if not disc:
+        disc = 1006 if udp_free(1006) else 10006
+
+    env = dict(os.environ)
+    env.update({
+        "SAVEGARAGE_DATA": str(DATA),
+        "SAVEGARAGE_NETIFS": "1",
+        "SAVEGARAGE_HTTP": "python",
+        "SAVEGARAGE_INPROC": "1",
+        "SAVEGARAGE_DT_PORT": CTRL,
+        "SAVEGARAGE_DT_DATA_PORT": DATAP,
+        "SAVEGARAGE_DT_DISCOVERY_PORT": str(disc),
+        "SAVEGARAGE_PORT": str(UI_PORT),
+        "SAVEGARAGE_HOST": "127.0.0.1",
+        "SAVEGARAGE_NO_BROWSER": "1",
+        "PYTHONUNBUFFERED": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    })
+    if disc == 1006:
+        env.pop("SAVEGARAGE_DT_ANNOUNCE", None)
+    else:
+        env["SAVEGARAGE_DT_ANNOUNCE"] = "1"
+
+    DATA.mkdir(parents=True, exist_ok=True)
+
+    print("=" * 62)
+    print(" Save Garage en el movil")
+    print("   interfaz .......... http://127.0.0.1:%d  (ábrela en Chrome)" % UI_PORT)
+    print("   PS5 control ....... TCP %s" % CTRL)
+    print("   PS5 datos ......... TCP %s" % DATAP)
+    print("   PS5 busqueda ...... UDP %s%s" % (disc, "" if disc == 1006 else " (anuncio activo)"))
+    print("   datos y copias .... %s" % DATA)
+    print(" Ctrl+C para parar. Mantén Termux abierto mientras lo usas.")
+    print("=" * 62)
+
+    proc = subprocess.Popen([sys.executable, str(SRC / "engine" / "main.py"), "--no-browser"],
+                            cwd=str(SRC), env=env)
+
+    up = False
+    for _ in range(90):
+        if proc.poll() is not None:
+            break
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", UI_PORT, timeout=2)
+            c.request("GET", "/")
+            r = c.getresponse()
+            r.read()
+            c.close()
+            if r.status == 200:
+                up = True
+                break
+        except OSError:
+            pass
+        time.sleep(1)
+
+    if up:
+        print("\n[OK] El editor responde. Abre http://127.0.0.1:%d en Chrome (misma ventana de Termux abierta).\n"
+              % UI_PORT)
+    elif proc.poll() is None:
+        print("\n[!] El motor sigue arrancando. Espera unos segundos y recarga Chrome; mira los mensajes de arriba.\n")
+
+    try:
+        return proc.wait()
+    except KeyboardInterrupt:
+        print("\nParando Save Garage...")
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+PYEOF
+chmod +x "$LAUNCHER"
+chmod +x "$LAUNCHER" 2>/dev/null || true
+
+mkdir -p "$HOME/.local/share/SaveGarage"
+
+# --- 3. listo --------------------------------------------------------------
+say "5/5 Instalacion terminada"
+cat <<EOF
+
+  Arrancar:        ~/start-savegarage
+  Interfaz:        http://127.0.0.1:7283   (abrela en Chrome)
+  Datos y copias:  $HOME/.local/share/SaveGarage
+  Codigo:          $SRC
+
+  Antes de usarlo, en el movil:
+   - Ajustes > Aplicaciones > Termux > Bateria: "Sin restricciones".
+   - Dentro de Termux: desliza desde el borde izquierdo y pulsa "Acquire wakelock".
+   - Movil y PS5 en el MISMO Wi-Fi de casa (no datos, no Wi-Fi de invitados, sin VPN).
+
+  Si el emparejamiento no aparece en la PS5, mira el README (seccion Problemas).
+EOF

@@ -1,0 +1,88 @@
+# Save Garage en Android (Termux) — sin PC, sin root
+
+Instalador y lanzador para ejecutar **Save Garage** (editor de partidas de GTA VI, de NotHGM) directamente en un móvil Android, pensado para un **Samsung Galaxy S21 5G** y sin ningún ordenador.
+
+> ⚠️ **No oficial.** Save Garage no soporta Android; este repo solo empaqueta el motor oficial (Python) para que corra en Termux con los ajustes para móvil que el propio proyecto ya contempla.
+> Es posible que el **emparejamiento** con la PS5 no funcione, porque Android no permite abrir los puertos 1004–1006 sin root. Abajo tienes qué probar.
+
+## Instalación (una vez)
+
+1. Instala **Termux desde F-Droid**: <https://f-droid.org/packages/com.termux/>
+   (no uses la versión de Play Store: está congelada y rompe los repositorios).
+2. Abre Termux y ejecuta:
+
+```bash
+pkg install -y git
+termux-setup-storage          # acepta el permiso; servirá luego para tus archivos
+git clone https://github.com/francyw22/savegarage-android.git
+bash savegarage-android/install-savegarage-termux.sh
+```
+
+El instalador:
+- actualiza los paquetes de Termux;
+- instala `python`, `python-cryptography` y `python-psutil` (ya compilados para aarch64: **no compila nada**);
+- descarga el código oficial de Save Garage (rama `main` de `NotHGM/save-garage`) con reintentos y reanudación;
+- deja el lanzador en `~/start-savegarage`.
+
+## Arrancar
+
+```bash
+~/start-savegarage
+```
+
+```
+==============================================================
+ Save Garage en el movil
+   interfaz .......... http://127.0.0.1:7283  (ábrela en Chrome)
+   PS5 control ....... TCP 10004
+   PS5 datos ......... TCP 10005
+   PS5 busqueda ...... UDP 1006 (o 10006 con anuncio activo)
+   datos y copias .... ~/.local/share/SaveGarage
+==============================================================
+Save Garage running: http://127.0.0.1:7283
+```
+
+Abre **Chrome en el móvil** en `http://127.0.0.1:7283` y deja Termux abierto (mejor: *Ajustes → Aplicaciones → Termux → Batería → Sin restricciones*, y en Termux el menú lateral → **Acquire wakelock**).
+
+## Flujo con la PS5
+
+1. **Find my PS5** (si no aparece, escribe su IP: PS5 → *Ajustes → Red → Estado de la conexión*).
+2. **Sign in to GarlicSaves**: te da un código; ábrelo en Chrome del propio móvil y apruébalo.
+3. **Start pairing** → en la PS5: *Ajustes → Sistema → Software del sistema → Transferencia de datos → Save Garage Pairing*.
+4. **Download save** → pulsa el botón de encendido de la PS5 ~1 segundo (solo en este paso).
+5. Edita lo que quieras y **Save edits to this save**.
+6. Borra el save de GTA VI en la PS5 → **Send save to PS5**.
+
+Reglas que casi todos olvidan: guardado **manual** (no Autosave), cargar desde **Cargar partida** (no *Continuar*), **auto-sync de PS Plus desactivado**, y en la transferencia marcar **solo Datos de usuario**.
+
+## Problemas
+
+| Síntoma | Qué hacer |
+|---|---|
+| El emparejamiento no aparece / CE-112025-1 | Red de casa (no invitados/hotel), sin VPN, *DNS privado* en automático, **aislamiento de clientes** desactivado en el router, y **MAC aleatoria** desactivada para esa Wi-Fi. Luego reintenta. |
+| Forzar el modo anuncio | `SG_DISC=10006 ~/start-savegarage` |
+| Otros puertos | `SG_CTRL=10004 SG_DATA=10005 SG_DISC=10006 ~/start-savegarage` |
+| Chrome no carga nada | El motor aún arranca (mira Termux) o Android lo mató: batería sin restricciones + wakelock. |
+| Falta `cryptography`/`psutil` | `pkg install -y python-cryptography python-psutil` |
+| 3D lento o sin modelos | Normal en móvil (modo "Light", modelos desde savegarage.dev). El resto funciona. |
+
+Emparejar sin emparejamiento: el código admite `SAVEGARAGE_PSN_ACCOUNT_ID` (experimental) para **descargar** sin pairing, pero no para devolver la partida.
+
+## Actualizar / desinstalar
+
+```bash
+# actualizar el código de Save Garage (tus partidas no se tocan)
+rm -rf ~/save-garage && bash ~/savegarage-android/install-savegarage-termux.sh
+# actualizar este repo
+cd ~/savegarage-android && git pull
+# desinstalar todo
+rm -rf ~/save-garage ~/start-savegarage ~/.local/share/SaveGarage ~/savegarage-android
+```
+
+## Por qué funciona aunque no haya app Android
+
+`engine/app.py` documenta los ajustes para hosts móviles: `SAVEGARAGE_DATA`, `SAVEGARAGE_NETIFS`, `SAVEGARAGE_HTTP=python` (sin curl), `SAVEGARAGE_INPROC` (sin lanzar procesos) y los puertos `SAVEGARAGE_DT_*` (Android no escucha por debajo de 1024). `engine/inproc.py` menciona explícitamente que *«Save Garage for Android can use the same mode»*, y existen `engine/netifs.py` y `ui/android-shell.js` para una futura app con WebView. Falta solo el empaquetado; esto hace de ese empaquetado con el Python de Termux.
+
+## Licencia y créditos
+
+El lanzador de este repo es trivial y se publica bajo **GPL-3.0** (ver `LICENSE`), igual que Save Garage. Save Garage es © NotHGM y colaboradores; **no** está afiliado a Rockstar, Take-Two ni Sony. Descarga el editor solo desde `savegarage.dev` o su GitHub Releases.

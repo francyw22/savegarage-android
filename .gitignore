@@ -1,0 +1,4 @@
+# datos locales y descargas
+*.tar.gz
+data/
+.venv/
