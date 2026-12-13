@@ -115,6 +115,22 @@ dpkg --configure -a
 pkg install -y python python-cryptography python-psutil
 ```
 
+## Resultado de la prueba real (S21 5G, sin root, dic. 2026)
+
+Probado de punta a punta: **instalación, editor, GarlicSaves y descubrimiento funcionan**. El **emparejamiento, no**.
+
+- La PS5 **sí ve** "Save Garage Pairing" (llega el anuncio por UDP y la consola lo lista), pero al elegirlo la
+  consola intenta conectar al puerto de control **1004** y no al alternativo (10004): el log de Save Garage muestra
+  `no search from the PS5 reached this computer` y **nunca** `PS5 connected`.
+- En Termux, `bind()` da **Permission denied** en TCP 1004, TCP 1005 y UDP 1006: Android reserva los puertos < 1024
+  y ninguna app sin root puede escuchar ahí. El fallo es del kernel, no del router ni del firewall.
+- Consecuencia: **el emparejamiento no se puede completar en Android sin root**. Sin emparejamiento no hay descarga
+  ni devolución de partidas (la vía `SAVEGARAGE_PSN_ACCOUNT_ID` solo permite descargar, no devolver).
+
+Alternativas que sí funcionan: un ordenador (Windows/macOS/Linux x86-64) en la misma red, aunque sea prestado, solo
+para emparejar y transferir; root en el móvil (en Samsung implica desbloquear el bootloader y disparar Knox); o
+esperar a una app oficial de Android.
+
 ## Problemas
 
 | Síntoma | Qué hacer |
