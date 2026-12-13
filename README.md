@@ -131,6 +131,36 @@ Alternativas que sí funcionan: un ordenador (Windows/macOS/Linux x86-64) en la 
 para emparejar y transferir; root en el móvil (en Samsung implica desbloquear el bootloader y disparar Knox); o
 esperar a una app oficial de Android.
 
+## Confirmado por un tercero
+
+GarlicTransfer (la app de la que GarlicSaves es el servicio de cifrado) publicó su **APK oficial de Android** el
+13/12/2026 (v0.4.27) y su README dice, sobre la versión Android:
+
+> *Upload on Android needs root for the low port bindings (TCP 1004/1005, UDP 1006) — the app says so and can lower the
+> port floor via sysctl through libsu.*
+
+Es decir: **enviar** partidas desde Android sin root no es posible, igual en su app que aquí. Descargar sí (solo hace
+conexiones salientes, sin emparejamiento: basta el Account ID decimal). Nuestro log lo confirma por el otro lado:
+`no search from the PS5 reached this computer` y nunca `PS5 connected`.
+
+## La opción barata sin PC: un mini-Linux en la misma red
+
+Save Garage es Python puro: no necesita x86, así que corre en **ARM** (Raspberry Pi, caja con Armbian, mini-PC usado).
+Con eso en tu red, el emparejamiento funciona (Linux permite los puertos bajos) y el móvil solo abre la interfaz.
+
+En un Raspberry Pi OS / Debian (probado por requerimientos: solo necesita `cryptography` y `psutil`):
+
+```bash
+sudo apt update
+sudo apt install -y python3 python3-cryptography python3-psutil curl git
+git clone --depth 1 https://github.com/NotHGM/save-garage.git ~/save-garage
+sudo setcap cap_net_bind_service=+ep "$(readlink -f "$(which python3)")"   # puertos 1004-1006 sin ser root
+~/save-garage/engine/main.py --open --host "$(hostname -I | awk '{print $1}')"
+```
+
+Después, en el móvil: `http://IP-DEL-PI:7283` y a emparejar desde ahí (la transferencia ocurre en el Pi).
+Alternativa a `setcap`: lanzarlo con `sudo`, y abrir los puertos en el firewall si lo hay.
+
 ## Problemas
 
 | Síntoma | Qué hacer |
