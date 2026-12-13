@@ -16,6 +16,11 @@ import sys
 import tempfile
 import time
 
+try:                                        # que el banner se vea al momento aunque la salida vaya a un archivo
+    sys.stdout.reconfigure(line_buffering=True)
+except (AttributeError, ValueError):
+    pass
+
 HOME = pathlib.Path(os.path.expanduser("~"))
 SRC = pathlib.Path(os.environ.get("SG_SRC", HOME / "save-garage"))
 DATA = pathlib.Path(os.environ.get("SAVEGARAGE_DATA", HOME / ".local" / "share" / "SaveGarage"))

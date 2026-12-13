@@ -69,6 +69,21 @@ El lanzador lo arregla **en cada arranque**, sin tocar el repo oficial más all�
 
 Si alguna vez actualizas el código a mano y el parche no se aplica, el lanzador lo dice en la línea `parches Termux .... parcheado | ya estaba | no encontrado`.
 
+
+## Ya instalado antes: actualizar el lanzador
+
+`~/start-savegarage` es un **envoltorio** que ejecuta el `launch.py` del repo, así que `git pull` basta para recibir
+cambios. Si instalaste una versión anterior (el lanzador era una copia), actualízalo una vez:
+
+```bash
+cd ~/savegarage-android && git pull
+bash install-savegarage-termux.sh     # reescribe ~/start-savegarage como envoltorio
+~/start-savegarage
+```
+
+Señal de que sigues con el lanzador viejo: al arrancar **no** aparece la línea `parches Termux .... parcheado|ya estaba`
+o vuelve el error `'_Capture' object has no attribute 'fileno'`.
+
 ## Problemas
 
 | Síntoma | Qué hacer |

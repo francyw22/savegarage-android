@@ -68,8 +68,28 @@ else
 fi
 
 # --- 2. lanzador -----------------------------------------------------------
-say "4/5 Instalando el lanzador en $LAUNCHER"
-cat >"$LAUNCHER" <<'PYEOF'
+say "4/5 Instalando el lanzador en $LAUNCHER (envoltorio del repo)"
+# ~/start-savegarage es un envoltorio: ejecuta SIEMPRE el launch.py del repo, para que "git pull" actualice el arranque.
+cat >"$LAUNCHER" <<'WRAPEOF'
+#!/data/data/com.termux/files/usr/bin/bash
+# Save Garage en Android: arranca el lanzador del repo (asi "git pull" en ~/savegarage-android basta para actualizar).
+REPO="$HOME/savegarage-android"
+LAUNCH="$REPO/launch.py"
+[ -f "$LAUNCH" ] || LAUNCH="$HOME/.cache/sg-launch.py"
+if [ ! -f "$LAUNCH" ]; then
+  echo "[x] No encuentro el lanzador. Vuelve a clonar el repo:"
+  echo "    git clone https://github.com/francyw22/savegarage-android.git"
+  echo "    y ejecuta su install-savegarage-termux.sh"
+  exit 1
+fi
+exec python "$LAUNCH" "$@"
+WRAPEOF
+chmod +x "$LAUNCHER"
+chmod +x "$LAUNCHER" 2>/dev/null || true
+
+# copia de respaldo del lanzador, por si se borra el repo (el envoltorio usa antes el del repo)
+mkdir -p "$HOME/.cache"
+cat >"$HOME/.cache/sg-launch.py" <<'LAUNCHEOF'
 #!/usr/bin/env python3
 # Save Garage en Android / Termux - lanzador
 # Arranca el motor de Save Garage con los ajustes que el propio proyecto usa para moviles y con dos parches
@@ -87,6 +107,11 @@ import subprocess
 import sys
 import tempfile
 import time
+
+try:                                        # que el banner se vea al momento aunque la salida vaya a un archivo
+    sys.stdout.reconfigure(line_buffering=True)
+except (AttributeError, ValueError):
+    pass
 
 HOME = pathlib.Path(os.path.expanduser("~"))
 SRC = pathlib.Path(os.environ.get("SG_SRC", HOME / "save-garage"))
@@ -298,9 +323,8 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-PYEOF
-chmod +x "$LAUNCHER"
-chmod +x "$LAUNCHER" 2>/dev/null || true
+LAUNCHEOF
+python -c "import ast,sys;ast.parse(open(sys.argv[1]).read())" "$HOME/.cache/sg-launch.py" 2>/dev/null || rm -f "$HOME/.cache/sg-launch.py"
 
 mkdir -p "$HOME/.local/share/SaveGarage"
 
