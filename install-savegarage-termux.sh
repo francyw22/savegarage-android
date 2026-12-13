@@ -23,16 +23,20 @@ case "${PREFIX:-}" in
 esac
 [ "$(uname -m)" = "aarch64" ] || warn "Arquitectura $(uname -m): el S21 es aarch64; si falla, este es el motivo."
 
-say "1/5 Actualizando paquetes de Termux (puede tardar un poco)"
-yes | pkg update -y >/dev/null 2>&1 || true
-pkg upgrade -y >/dev/null 2>&1 || warn "pkg upgrade dio aviso; sigo."
-
-say "2/5 Instalando Python y las dos librerias que necesita el motor"
-# python-cryptography y python-psutil vienen ya compiladas para aarch64: no hace falta clang ni rust.
-pkg install -y python python-cryptography python-psutil curl tar >/dev/null 2>&1 \
-  || pkg install -y python python-cryptography python-psutil curl tar
-
-python - <<'EOF' || die "Faltan modulos de Python. Prueba: pkg install -y python-cryptography python-psutil"
+# Si Python y las dos librerias ya estan, no se toca nada de paquetes: es el paso que puede quedarse esperando
+# una pregunta de dpkg que no se ve.
+if python -c "import cryptography, psutil" >/dev/null 2>&1; then
+  say "2/5 Python y librerias ya estan instalados: no toco los paquetes de Termux"
+else
+  say "2/5 Instalando Python y las dos librerias que necesita el motor (puede tardar varios minutos)"
+  echo "    (se muestra todo lo que hagan los paquetes; si pregunta algo, pulsa Enter)"
+  # DEBIAN_FRONTEND y --force-confold: que dpkg no se quede esperando una respuesta invisible.
+  export DEBIAN_FRONTEND=noninteractive
+  DPKG_OPTS="-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+  yes | pkg update -y $DPKG_OPTS || warn "pkg update dio aviso; sigo."
+  yes | pkg upgrade -y $DPKG_OPTS || warn "pkg upgrade dio aviso; sigo."
+  yes | pkg install -y $DPKG_OPTS python python-cryptography python-psutil curl tar || true
+  python - <<'EOF' || die "Faltan modulos de Python. Prueba a mano: pkg install -y python-cryptography python-psutil"
 import sys
 try:
     import cryptography, psutil
@@ -40,6 +44,7 @@ except Exception as e:
     print("  falta:", e); sys.exit(1)
 print("  cryptography", cryptography.__version__, "/ psutil", psutil.__version__, "OK")
 EOF
+fi
 
 # --- 1. codigo -------------------------------------------------------------
 fetch() {   # fetch <url> <destino>

@@ -84,6 +84,37 @@ bash install-savegarage-termux.sh     # reescribe ~/start-savegarage como envolt
 Señal de que sigues con el lanzador viejo: al arrancar **no** aparece la línea `parches Termux .... parcheado|ya estaba`
 o vuelve el error `'_Capture' object has no attribute 'fileno'`.
 
+
+### El instalador se queda en blanco / colgado
+
+Casi siempre es `pkg upgrade` esperando una pregunta de dpkg que no se ve. La versión actual del instalador ya no
+toca los paquetes si Python, `cryptography` y `psutil` están, y usa `DEBIAN_FRONTEND=noninteractive` +
+`--force-confold` cuando sí los instala. Si te pasó con una versión anterior, o el instalador no arranca, haz a mano
+lo único que necesitas para actualizar el lanzador:
+
+```bash
+cat > ~/start-savegarage <<'EOF'
+#!/data/data/com.termux/files/usr/bin/bash
+REPO="$HOME/savegarage-android"
+LAUNCH="$REPO/launch.py"
+[ -f "$LAUNCH" ] || LAUNCH="$HOME/.cache/sg-launch.py"
+if [ ! -f "$LAUNCH" ]; then
+  echo "[x] No encuentro el lanzador. Clona el repo: git clone https://github.com/francyw22/savegarage-android.git"
+  exit 1
+fi
+exec python "$LAUNCH" "$@"
+EOF
+chmod +x ~/start-savegarage
+```
+
+Y si un `pkg` se queda colgado, sal con `Ctrl+C`, arregla dpkg y sigue:
+
+```bash
+termux-change-repo        # elige un mirror cercano si las descargas fallan
+dpkg --configure -a
+pkg install -y python python-cryptography python-psutil
+```
+
 ## Problemas
 
 | Síntoma | Qué hacer |
